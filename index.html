@@ -42,12 +42,20 @@
   .bar input[type=search] { flex: 1 1 150px; min-width: 0; }
   .bar label { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; }
   .shown { color: var(--sub); font-size: 13px; margin: 2px 2px 8px; }
-  a.item {
-    display: block; text-decoration: none; color: inherit; background: var(--card);
+  .item {
+    background: var(--card);
     border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px;
   }
-  a.item:hover, a.item:focus-visible { border-color: var(--accent); outline: none; }
-  a.item.is-new { border-left: 4px solid var(--new); }
+  .item:hover, .item:focus-within { border-color: var(--accent); }
+  .item.is-new { border-left: 4px solid var(--new); }
+  .item a.main { display: block; text-decoration: none; color: inherit; outline: none; }
+  .grade { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; background: var(--chip); color: var(--sub); }
+  .grade.good { color: #1f9d4d; background: rgba(31, 157, 77, .14); }
+  .grade.bad { color: #d1423a; background: rgba(209, 66, 58, .14); }
+  .badge.up { color: var(--accent); background: var(--chip); }
+  .note { color: var(--sub); font-size: 13px; margin-top: 2px; }
+  a.chip { color: var(--accent); text-decoration: none; }
+  a.chip:hover, a.chip:focus-visible { text-decoration: underline; outline: none; }
   .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
   .price { font-size: 17px; font-weight: 700; }
   .kind { color: var(--sub); }
@@ -71,14 +79,18 @@
     <input type="search" id="q" placeholder="동 이름·설명 검색" aria-label="검색">
     <select id="sort" aria-label="정렬">
       <option value="default">신규 먼저 · 최근 확인순</option>
+      <option value="grade-desc">평가 좋은 순</option>
       <option value="price-asc">가격 낮은 순</option>
       <option value="price-desc">가격 높은 순</option>
       <option value="area-desc">면적 넓은 순</option>
+      <option value="landpp-asc">대지 평당가 낮은 순</option>
+      <option value="built-desc">사용승인 최신순</option>
       <option value="date-desc">확인일 최신순</option>
       <option value="addr">동 이름순</option>
     </select>
     <label><input type="checkbox" id="onlyNew"> 신규만</label>
     <label><input type="checkbox" id="onlyPhoto"> 사진 있는 것만</label>
+    <label><input type="checkbox" id="onlyDrop"> 가격 내린 것만</label>
   </div>
   <div class="shown" id="shown"></div>
   <div id="list"></div>
@@ -112,9 +124,14 @@
 
     var sorters = {
       "default": function (a, b) { return (b.is_new - a.is_new) || b.date.localeCompare(a.date); },
+      "grade-desc": function (a, b) {  // 평가가 없는 매물은 뒤로
+        return (!a.grade - !b.grade) || (b.sort_grade || 0) - (a.sort_grade || 0) || a.sort_price - b.sort_price;
+      },
       "price-asc": function (a, b) { return a.sort_price - b.sort_price || a.sort_rent - b.sort_rent; },
       "price-desc": function (a, b) { return b.sort_price - a.sort_price || b.sort_rent - a.sort_rent; },
       "area-desc": function (a, b) { return b.sort_area - a.sort_area; },
+      "landpp-asc": function (a, b) { return (a.sort_landpp || 1e18) - (b.sort_landpp || 1e18); },  // 값 없는 매물은 뒤로
+      "built-desc": function (a, b) { return (b.sort_built || 0) - (a.sort_built || 0); },
       "date-desc": function (a, b) { return b.date.localeCompare(a.date); },
       "addr": function (a, b) { return a.address.localeCompare(b.address, "ko") || a.sort_price - b.sort_price; }
     };
@@ -123,6 +140,7 @@
       var shown = rows.filter(function (a) {
         if ($("onlyNew").checked && !a.is_new) return false;
         if ($("onlyPhoto").checked && !a.photos) return false;
+        if ($("onlyDrop").checked && !a.dropped) return false;
         return !q || (a.address + " " + a.desc + " " + a.kind + " " + a.broker).toLowerCase().indexOf(q) >= 0;
       }).sort(sorters[$("sort").value]);
       var list = $("list");
@@ -131,30 +149,41 @@
       if (!shown.length) { list.appendChild(el("div", "empty", "조건에 맞는 매물이 없습니다.")); return; }
       var frag = document.createDocumentFragment();
       shown.forEach(function (a) {
-        var item = el("a", "item" + (a.is_new ? " is-new" : ""));
+        // 카드 안에 링크가 둘(매물, 로드뷰)이라 카드 자체는 링크가 아니고, 본문만 매물 링크다
+        var item = el("div", "item" + (a.is_new ? " is-new" : ""));
+        var main = el("a", "main");
         if (/^https:\/\/fin\.land\.naver\.com\//.test(a.url)) {
-          item.href = a.url; item.target = "_blank"; item.rel = "noopener noreferrer";
+          main.href = a.url; main.target = "_blank"; main.rel = "noopener noreferrer";
         }
         var top = el("div", "top");
         top.appendChild(el("span", "price", a.price));
+        if (a.change) top.appendChild(el("span", "badge" + (a.dropped ? "" : " up"), a.change));
         top.appendChild(el("span", "kind", a.kind));
         if (a.is_new) top.appendChild(el("span", "badge", "신규"));
-        item.appendChild(top);
-        item.appendChild(el("div", "addr", a.address));
-        if (a.spec) item.appendChild(el("div", "spec", a.spec));
-        if (a.desc) item.appendChild(el("div", "desc", a.desc));
+        if (a.grade) top.appendChild(el("span", "grade" + (a.grade === "좋음" ? " good" : a.grade === "주의" ? " bad" : ""), a.grade));
+        main.appendChild(top);
+        if (a.grade_note) main.appendChild(el("div", "note", "평가: " + a.grade_note));
+        main.appendChild(el("div", "addr", a.address));
+        if (a.spec) main.appendChild(el("div", "spec", a.spec));
+        if (a.desc) main.appendChild(el("div", "desc", a.desc));
+        item.appendChild(main);
         var meta = el("div", "meta");
         [a.photos ? "사진 " + (a.photos === true ? "있음" : a.photos + "장") : "사진 없음",
-         a.date ? "확인 " + a.date : "", a.broker,
-         a.same > 1 ? "같은 매물 " + a.same + "건 등록" : ""].forEach(function (t) {
+         a.date ? "확인 " + a.date : "", a.seen ? (a.seen === "오늘" ? "오늘 처음 봄" : "처음 본 지 " + a.seen) : "",
+         a.broker, a.same > 1 ? "같은 매물 " + a.same + "건 등록" : ""].forEach(function (t) {
           if (t) meta.appendChild(el("span", "chip", t));
         });
+        if (/^https:\/\/map\.kakao\.com\/link\/roadview\/[0-9.,]+$/.test(a.roadview || "")) {
+          var road = el("a", "chip", "근처 로드뷰");
+          road.href = a.roadview; road.target = "_blank"; road.rel = "noopener noreferrer";
+          meta.appendChild(road);
+        }
         item.appendChild(meta);
         frag.appendChild(item);
       });
       list.appendChild(frag);
     }
-    ["q", "sort", "onlyNew", "onlyPhoto"].forEach(function (id) { $(id).addEventListener("input", draw); });
+    ["q", "sort", "onlyNew", "onlyPhoto", "onlyDrop"].forEach(function (id) { $(id).addEventListener("input", draw); });
     draw();
   }
   function fail(msg) { $("list").textContent = ""; $("list").appendChild(el("div", "empty", msg)); }
