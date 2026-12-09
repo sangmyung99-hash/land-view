@@ -178,6 +178,15 @@
           road.href = a.roadview; road.target = "_blank"; road.rel = "noopener noreferrer";
           meta.appendChild(road);
         }
+        // 건축물대장으로 추정한 지번: 지도와 토지이용계획(용도지역·정비구역 확인)
+        [[a.lot_map, /^https:\/\/map\.kakao\.com\/link\/search\/[A-Za-z0-9%.\-_~]+$/, "추정 지번 지도"],
+         [a.eum, /^https:\/\/www\.eum\.go\.kr\/web\/ar\/lu\/luLandDet\.jsp\?pnu=[0-9]{19}&mode=search&isNoScr=script$/,
+          "토지이용계획"]].forEach(function (x) {
+          if (!x[1].test(x[0] || "")) return;
+          var link = el("a", "chip", x[2]);
+          link.href = x[0]; link.target = "_blank"; link.rel = "noopener noreferrer";
+          meta.appendChild(link);
+        });
         item.appendChild(meta);
         frag.appendChild(item);
       });
